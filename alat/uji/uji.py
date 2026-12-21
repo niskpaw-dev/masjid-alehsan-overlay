@@ -4,7 +4,8 @@ Guna (dari root repo):
   python3 alat/uji/uji.py            # index.html di root (repo klien)
   python3 alat/uji/uji.py <slug>     # folder dalam repo templat
 Perlu: pip install playwright && playwright install chromium
-Helper waktu solat dimock (mock-helper.js); tarikh uji 25–27 Nov 2026 (27 = Jumaat).
+Helper waktu solat dimock (mock-helper.js); tarikh uji 25–27 Nov 2026 (27 = Jumaat),
+serta lintas tahun 31 Dis 2026 -> 1 Jan 2027 (1 Jan 2027 = Jumaat).
 Tangkapan skrin -> alat/uji/hasil/<nama>-<kes>.png
 """
 import sys, re, threading, functools, http.server
@@ -45,10 +46,11 @@ def lapor(ok, nama, info=''):
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context()
-    def buka(url, op=False, offline=False, tunggu=1500, html_tanpa_slash=None, c=None):
+    def buka(url, op=False, offline=False, tunggu=1500, html_tanpa_slash=None, c=None, html=None):
         pg = (c or ctx).new_page(); pg.set_viewport_size({'width': 380, 'height': 640} if op else {'width': 1920, 'height': 1080})
         pg.route(HELPER, (lambda r: r.abort()) if offline else (lambda r: r.fulfill(status=200, content_type='application/javascript', body=MOCK)))
         if html_tanpa_slash: pg.route(re.compile(re.escape(BASE) + r'\?.*'), lambda r: r.fulfill(status=200, content_type='text/html', body=html_tanpa_slash))
+        if html: pg.route(re.compile(re.escape(BASE + '/') + r'(index\.html)?\?.*'), lambda r: r.fulfill(status=200, content_type='text/html', body=html))
         pg._err = []; pg.on('pageerror', lambda e: pg._err.append(str(e)))
         pg.goto(url); pg.wait_for_timeout(tunggu); return pg
 
@@ -142,6 +144,35 @@ with sync_playwright() as p:
     pg = buka(f'{BASE}/?gaya=khutbah&nisbah=4:3&uji=2026-11-27T13:20')
     w, h = pg.evaluate("(()=>{const r=document.querySelector('.kh-slaid').getBoundingClientRect();return [Math.round(r.width-4),Math.round(r.height-4)]})()")
     lapor(abs(w / h - 4 / 3) < 0.01 and h == 875, 'khutbah-nisbah-4:3', f'{w}x{h}'); pg.close()
+    # khutbah pada Jumaat sebenar merentas tahun: 1 Jan 2027
+    pg = buka(f'{BASE}/?gaya=khutbah&uji=2027-01-01T13:20')
+    info = pg.evaluate("""(()=>{const g=i=>document.getElementById(i);return {hari:g('lj-masihi').textContent, hijri:g('jam-hijri').textContent,
+      jam:g('jam-masa').textContent, label:document.querySelector('.langsung').innerText.trim(), qr:!!g('el-qr'), lt:!!g('el-lt')}})()""")
+    pg.screenshot(path=OUT / f'{NAMA}-khutbah-1jan2027.png', omit_background=True)
+    lapor(not pg._err and info['hari'] == 'Jumaat, 1 Jan 2027' and info['hijri'].startswith('21 Rejab') and info['jam'] == '1.20'
+          and 'KHUTBAH' in info['label'].upper() and not info['qr'] and not info['lt'], 'khutbah-jumaat-1jan2027', str(info)); pg.close()
+    # dock khutbah lintas tahun. Jika CONFIG khutbah.aktif false (cth _templat), uji dengan salinan aktif: true.
+    # CONFIG tanpa kunci khutbah langsung (cth Al-Falah): suntik khutbah: { aktif: true }.
+    if KH_AKTIF: HTML_KH = HTML
+    elif re.search(r"khutbah:\s*\{\s*aktif:", CFG): HTML_KH = re.sub(r"(khutbah:\s*\{\s*aktif:\s*)false", r"\1true", HTML, count=1)
+    else: HTML_KH = HTML.replace('var CONFIG = {', 'var CONFIG = {\n  khutbah: { aktif: true },', 1)
+    c4 = b.new_context()   # konteks baru: tiada pilihan buka/tutup dock tersimpan
+    dock = buka(f'{BASE}/?mod=operator&uji=2026-12-31T13:00', op=True, c=c4, html=HTML_KH)
+    kh_khamis = dock.evaluate("document.getElementById('op-kh').open"); dock.close()
+    dock = buka(f'{BASE}/?mod=operator&uji=2026-12-25T13:00', op=True, c=c4, html=HTML_KH)
+    dock.fill('#kh-i-khatib', 'Khatib Tahun Lepas'); dock.fill('#kh-i-tajuk', 'Tajuk 2026'); dock.click('#kh-papar'); dock.close()
+    ov = buka(f'{BASE}/?gaya=khutbah&uji=2027-01-01T13:01', c=c4, html=HTML_KH)
+    k_lama = ov.evaluate("getComputedStyle(document.getElementById('kh-khatib')).visibility"); ov.close()
+    dock = buka(f'{BASE}/?mod=operator&uji=2027-01-01T13:00', op=True, c=c4, html=HTML_KH)
+    kh_jumaat = dock.evaluate("document.getElementById('op-kh').open")
+    ov = buka(f'{BASE}/?gaya=khutbah&uji=2027-01-01T13:01', c=c4, html=HTML_KH)
+    dock.fill('#kh-i-khatib', 'Khatib 2027'); dock.fill('#kh-i-tajuk', 'Tajuk Awal Tahun'); dock.click('#kh-papar'); ov.wait_for_timeout(800)
+    k_baru = ov.evaluate("[document.getElementById('kh-nama').textContent, document.getElementById('kh-tajuk-teks').textContent, getComputedStyle(document.getElementById('kh-khatib')).visibility]")
+    ov.screenshot(path=OUT / f'{NAMA}-khutbah-1jan2027-isi.png', omit_background=True)
+    lapor(not kh_khamis and kh_jumaat and not dock._err, 'dock-khutbah-tutup-khamis-31dis-buka-jumaat-1jan', f'khamis={kh_khamis} jumaat={kh_jumaat}')
+    lapor(k_lama == 'hidden', 'khutbah-25dis2026-luput-pada-1jan2027', k_lama)
+    lapor(k_baru == ['Khatib 2027', 'Tajuk Awal Tahun', 'visible'] and not ov._err, 'khutbah-dock-ke-overlay-1jan2027', str(k_baru))
+    ov.close(); dock.close(); c4.close()
     if KH_AKTIF:
         c3 = b.new_context()
         dock = buka(f'{BASE}/?mod=operator&uji=2026-11-27T13:00', op=True, c=c3)
@@ -160,11 +191,48 @@ with sync_playwright() as p:
         pg = buka(f'{BASE}/?mod=operator&uji=2026-11-27T13:00', op=True)
         lapor(pg.evaluate("!document.getElementById('op-kh')"), 'dock-tanpa-khutbah (khutbah.aktif false)'); pg.close()
 
+    # ---- lintas tahun 31 Dis 2026 -> 1 Jan 2027 (1 Jan 2027 = Jumaat) ----
+    def lj(pg): return pg.evaluate("(document.getElementById('lj-masihi')||{}).textContent||''")
+    # malam 31 Dis: "selepas ini" mesti Subuh esok (data hari 2027-01-01 dari addDays)
+    pg = buka(f'{BASE}/?uji=2026-12-31T21:30')
+    teks = ' '.join(pg.inner_text('#kanvas').split()); panggil = pg.evaluate('window.__ujiPanggil')
+    lapor(lj(pg) == 'Khamis, 31 Dis 2026' and 'subuh' in teks.lower() and '2027-01-01' in panggil and not pg._err,
+          'tahun-31dis-subuh-esok-2027', teks[:90] + f' {panggil}'); pg.close()
+    # detik tengah malam: tarikh, hijri dan data waktu dimuat semula tanpa reload
+    pg = buka(f'{BASE}/?uji=2026-12-31T23:59:56', tunggu=800)
+    a = [lj(pg), pg.inner_text('#jam-hijri')]
+    pg.wait_for_timeout(6000)
+    z = [lj(pg), pg.inner_text('#jam-hijri'), pg.inner_text('#jam-masa'), pg.inner_text('#jam-tempoh')]
+    teks = ' '.join(pg.inner_text('#kanvas').split()); panggil = pg.evaluate('window.__ujiPanggil')
+    pg.screenshot(path=OUT / f'{NAMA}-tahun-tengah-malam.png', omit_background=True)
+    lapor(a[0] == 'Khamis, 31 Dis 2026' and z[0] == 'Jumaat, 1 Jan 2027' and z[1].startswith('21 Rejab') and z[2] == '12.00'
+          and z[3] == 'PAGI' and 'subuh' in teks.lower() and '2027-01-02' in panggil and not pg._err,
+          'tahun-detik-tengah-malam', f'{a} -> {z} {panggil} {pg._err or ""}'); pg.close()
+    # Jumaat pertama 2027: Zohor jadi "Jumaat" (kedua-dua gaya)
+    for gaya in ['menegak', 'melebar']:
+        pg = buka(f'{BASE}/?gaya={gaya}&uji=2027-01-01T12:20')
+        teks = ' '.join(pg.inner_text('#kanvas').split())
+        ok = ('Jumaat' if JUMAAT else 'Zohor').lower() in teks.lower() and not pg._err
+        if gaya == 'menegak': ok &= lj(pg) == 'Jumaat, 1 Jan 2027'
+        lapor(ok, f'{gaya}/jumaat-1jan2027', teks[:90]); pg.close()
+
     # ---- luar talian ----
     pg = buka(f'{BASE}/?uji=2026-11-25T21:30', offline=True)
     ok = not pg._err and pg.inner_text('#jam-masa') != '--.--' and pg.evaluate(
         "(()=>{const s=document.getElementById('seterusnya');return s.classList.contains('kosong')||s.style.visibility==='hidden'})()")
     lapor(ok, 'luar-talian (jam jalan, baris disorok, tiada ralat JS)', str(pg._err)); pg.close()
+    # fon terbenam: semua permintaan luar disekat, fon mesti tetap dimuat (OBS mula tanpa internet)
+    c4 = b.new_context(); luar = []
+    c4.route(re.compile(r'^https?://(?!127\.0\.0\.1).*'), lambda r: (luar.append(r.request.url), r.abort()))
+    for q, op in [('uji=2026-11-25T21:30', False), ('mod=operator&uji=2026-11-25T20:20', True)]:
+        pg = buka(f'{BASE}/?{q}', op=op, offline=True, c=c4)
+        fon = pg.evaluate("""(async()=>{await document.fonts.ready;
+          const r=await Promise.all([...document.fonts].map(f=>f.load().then(()=>f.family+' '+f.weight+' ok',()=>f.family+' '+f.weight+' GAGAL')));
+          return r})()""")
+        perlu = ['Space Grotesk', 'JetBrains Mono'] if op else ['Cormorant Garamond', 'Plus Jakarta Sans', 'Amiri']
+        ok = all(any(k in f and f.endswith(' ok') for f in fon) for k in perlu) and not any('GAGAL' in f for f in fon)
+        lapor(ok, f"fon-terbenam-{'dock' if op else 'siaran'} (tanpa internet)", ', '.join(fon)); pg.close()
+    lapor(not any('fonts.g' in u for u in luar), 'tiada-panggilan-google-fonts', str([u for u in luar if 'fonts.g' in u])); c4.close()
 
     # ---- URL tanpa '/' (folder dalam repo templat sahaja) ----
     if SLUG != '.':
