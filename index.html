@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="overlay-versi" content="20261214.1">
+<title>Overlay Siaran</title>
+<script>
+/* =====================================================================
+   CONFIG MULA — satu-satunya bahagian yang diubah untuk setiap surau.
+   Enjin di bawah SAMA untuk semua klien. Jangan ubah enjin dalam satu
+   folder sahaja; betulkan di _templat/ dan salin ke semua folder.
+   ===================================================================== */
+var CONFIG = {
+  nama: 'Masjid Al-Ehsan Sungai Lang Tengah', /* dipapar di plat atas kiri (huruf besar automatik) */
+  tajukHalaman: 'Overlay Siaran · Masjid Al-Ehsan',
+
+  /* Aset: nama fail dalam folder yang sama. Laluan dikira automatik,
+     jadi /slug dan /slug/ kedua-duanya berfungsi. */
+  logo: 'logo.png',                           /* ikon menara+kubah sahaja (teks logo asal putih, hilang atas krim) */
+
+  gaya: 'menegak',                            /* menegak (lajur kanan, lalai) | melebar  (URL ?gaya= mengatasi) */
+
+  qr: {
+    fail: 'qr-infaq.webp',                    /* DuitNow "Masjid Al Ehsan", CRC 9334 — dijana semula bersih 21 Dis */
+    tajuk: 'INFAQ ONLINE',
+    sub: 'Imbas dengan aplikasi bank anda',   /* gaya melebar sahaja */
+    mod: 'jadual',                            /* jadual | sentiasa | 0  (URL ?qr= mengatasi) */
+    selang: 10, tempoh: 30, mula: 5           /* minit, saat, minit ke-N dalam selang */
+  },
+
+  lowerThird: {
+    aktif: true,                              /* lower third terbina sentiasa aktif (?lt=0 matikan) */
+    dock: true,                               /* false = sorok kawalan lower third dalam dock (guna plugin OBS) */
+    auto: { selangMinit: 5, tempohSaat: 15, mula: 2 },   /* x.02, x.07…: elak serentak dengan QR (x.05, x.15…) */
+    penceramah: [                             /* butang preset dalam dock — isi bila dapat senarai ustaz tetap */
+      // { nama: 'Ustaz …', tajuk: '…' }
+    ]
+  },
+
+  khutbah: {
+    aktif: false,             /* true = papar bahagian "Khutbah Jumaat" dalam dock; overlay khutbah dibuka dengan ?gaya=khutbah */
+    label: 'KHUTBAH JUMAAT',  /* label plat identiti dalam gaya khutbah */
+    nisbah: '16:9',           /* nisbah slaid khutbah, cth '16:9', '4:3', 1.44  (URL ?nisbah= mengatasi) */
+    khatib: [                 /* butang preset Khatib/Imam dalam dock */
+      // 'Imam …'
+    ]
+  },
+
+  sumber: {
+    /* Helper rasmi API sendiri. 2026: JAKIM SGR03; 2027+: Mufti Selangor, Daerah Kuala Langat.
+       Zon/daerah lain perlu API/helper lain dengan bentuk data yang sama. */
+    helper: 'https://apiwaktusolatsgr03.vercel.app/waktu-solat-v1.js'
+  },
+
+  amaran: 10,               /* minit amaran sebelum waktu (URL ?amaran=) */
+  masuk: 10,                /* minit "telah masuk waktu" (URL ?masuk=) */
+  syuruk: true,             /* papar Syuruk sebagai info (berguna untuk Kuliah Subuh) */
+  jumaat: true,             /* label Zohor jadi "Jumaat" pada hari Jumaat */
+  opBersedia: 3,            /* minit: arahan "Bersedia" dalam dock operator */
+  sceneAzan: '',            /* tiada scene azan */
+
+  warna: { hijau:'#06301E', emas:'#04B46D', krim:'#F3ECDC' },   /* palet A: hijau gelap + hijau logo */
+  /* pilihan: { hijau:'#04140E', emas:'#D9B96B', krim:'#F3ECDC', merah:'#C8102E', hijau2:'#0B2A1E', masuk:'#5A0E1C' }
+                               'hijau' = warna asas plat (boleh maroon dsb.); 'masuk' = panel dock bila masuk waktu
+                               plat & garis dikira automatik dari hijau/emas */
+};
+/* ============================ CONFIG TAMAT ============================ */
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500;700&family=Amiri:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --hijau:#04140E; --hijau-2:#0B2A1E; --emas:#D9B96B; --krim:#F3ECDC; --merah:#C8102E;
+  --plat:rgba(4,20,14,.9); --plat-92:rgba(4,20,14,.92);
+  --emas-20:rgba(217,185,107,.2); --emas-35:rgba(217,185,107,.35); --emas-40:rgba(217,185,107,.4);
+  --emas-45:rgba(217,185,107,.45); --emas-50:rgba(217,185,107,.5); --emas-60:rgba(217,185,107,.6);
+  --merah-halo:rgba(200,16,46,.28); --masuk:#5A0E1C;
+  --serif:'Cormorant Garamond',Georgia,serif;
+  --sans:'Plus Jakarta Sans',system-ui,sans-serif;
+  --grot:'Space Grotesk',system-ui,sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden}
+body{background:transparent;color:var(--krim);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+.nombor{font-variant-numeric:lining-nums tabular-nums}
+
+/* ============ MOD SIARAN (1920x1080) ============ */
+#kanvas{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
+.mod-operator #kanvas{display:none}
+
+/* Identiti (atas kiri) — saiz ikut semakan live MKSLB 1 Dis: teks 13–14px tak terbaca di telefon */
+.identiti{position:absolute;left:56px;top:44px;display:flex;align-items:center}
+.lencana{position:relative;z-index:2;width:156px;height:156px;border-radius:50%;background:var(--krim);
+  border:3px solid var(--emas);box-shadow:0 0 0 2px var(--hijau),0 6px 18px rgba(0,0,0,.35);
+  display:flex;align-items:center;justify-content:center}
+.lencana img{width:128px;height:128px;object-fit:contain}
+.plat-nama{margin-left:-46px;padding:16px 34px 16px 70px;background:var(--plat);
+  border:1px solid var(--emas-60);border-left:none;min-height:112px;
+  display:flex;flex-direction:column;justify-content:center;gap:8px}
+.identiti.tanpa-logo .plat-nama{margin-left:0;padding-left:34px;border-left:1px solid var(--emas-60)}
+.langsung{display:flex;align-items:center;gap:12px;font-family:var(--serif);font-weight:700;
+  font-size:44px;letter-spacing:.05em;color:var(--krim);line-height:1}
+.titik{width:16px;height:16px;border-radius:50%;background:var(--merah);
+  box-shadow:0 0 0 3px var(--merah-halo);animation:denyut 2.2s ease-in-out infinite}
+@keyframes denyut{50%{opacity:.35}}
+.nama-masjid{font-size:27px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--emas);
+  max-width:1100px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ----- gaya melebar: plat jam + kad QR berasingan ----- */
+.jam{position:absolute;right:56px;top:44px;min-width:440px;background:var(--plat);
+  border:1px solid var(--emas-60);border-top:4px solid var(--emas)}
+.jam-atas{padding:16px 28px 14px;display:flex;align-items:center;justify-content:space-between;gap:28px}
+.jam-masa{font-family:var(--serif);font-weight:700;font-size:92px;line-height:.85;color:var(--krim)}
+.jam-sisi{text-align:right;display:flex;flex-direction:column;gap:8px}
+.jam-tempoh{font-size:27px;font-weight:700;letter-spacing:.12em;color:var(--emas)}
+.jam-hijri{font-size:27px;font-weight:600;color:var(--krim);white-space:nowrap}
+.seterusnya{border-top:1px solid var(--emas-45);padding:14px 28px;display:flex;
+  align-items:baseline;justify-content:space-between;gap:12px;transition:background .6s,color .6s}
+.st-label{font-size:28px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--emas);transition:color .6s}
+.st-nilai{font-family:var(--serif);font-weight:700;font-size:46px;line-height:1;color:var(--krim);transition:color .6s;white-space:nowrap}
+.seterusnya.sorot{background:var(--emas)}
+.seterusnya.sorot .st-label,.seterusnya.sorot .st-nilai{color:var(--hijau)}
+.seterusnya.kosong{display:none}
+
+.qr{position:absolute;right:56px;bottom:150px;width:404px;background:var(--hijau);
+  border:2px solid var(--emas);padding:16px 16px 18px;text-align:center;
+  box-shadow:0 10px 30px rgba(0,0,0,.45);opacity:0;transform:translateY(28px);
+  transition:opacity .7s ease,transform .7s ease;pointer-events:none}
+.qr.papar{opacity:1;transform:none}
+.qr-tajuk{font-family:var(--serif);font-weight:700;font-size:36px;letter-spacing:.08em;color:var(--emas);line-height:1}
+.qr-sub{font-size:20px;font-weight:600;color:var(--krim);margin:6px 0 12px;opacity:.85}
+.qr img{display:block;width:368px;height:368px;border-radius:4px;background:#fff}
+
+/* ----- gaya menegak (lalai): satu lajur kanan, QR bertukar ganti dengan waktu solat ----- */
+.lajur{position:absolute;right:56px;top:44px;width:360px;background:var(--plat);
+  border:1px solid var(--emas-60);border-top:4px solid var(--emas);padding:20px 26px 24px}
+.lj-jam{display:flex;align-items:baseline;justify-content:space-between;gap:10px;white-space:nowrap}
+.lj-masa{font-family:var(--serif);font-weight:700;font-size:92px;line-height:.85;color:var(--krim)}
+.lj-tempoh{font-size:21px;font-weight:700;letter-spacing:.04em;color:var(--emas)}
+.lj-masihi{margin-top:14px;font-size:26px;font-weight:600;color:var(--krim);line-height:1.25}
+.lj-hijri{font-size:26px;font-weight:600;color:var(--emas);line-height:1.25}
+.lj-tukar{position:relative;height:200px;transition:height .7s ease;margin-top:18px;border-top:1px solid var(--emas-45)}
+.lj-waktu,.lj-qr{position:absolute;left:0;right:0;top:0;bottom:0;transition:opacity .7s ease,transform .7s ease}
+.lj-waktu{padding-top:18px}
+.lj-label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:22px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--emas)}
+.lj-nama{margin-top:6px}
+.lj-nama span{font-family:var(--serif);font-weight:700;font-size:72px;line-height:1;color:var(--krim)}
+.lj-arab{font-family:'Amiri',serif;font-weight:700;font-size:40px;letter-spacing:0;text-transform:none;color:var(--emas);line-height:1}
+.lj-nilai{font-family:var(--serif);font-weight:700;font-size:46px;line-height:1.1;color:var(--krim);margin-top:6px;padding:6px 0}
+.lj-waktu.sorot .lj-nilai{background:var(--emas);color:var(--hijau);padding:6px 16px;margin-left:-16px;margin-right:-16px}
+.lj-qr{opacity:0;transform:translateY(20px);text-align:center;padding-top:14px}
+.lj-qr-tajuk{font-family:var(--serif);font-weight:700;font-size:32px;letter-spacing:.06em;color:var(--emas);line-height:1;margin-bottom:10px}
+.lj-qr img{width:300px;height:300px;border-radius:4px;background:#fff}
+.lajur.papar-qr .lj-tukar{height:366px}
+.lajur.papar-qr .lj-qr{opacity:1;transform:none}
+.lajur.papar-qr .lj-waktu{opacity:0;transform:translateY(-20px)}
+
+/* ----- lower third sendiri (?lt=1 atau CONFIG.lowerThird.aktif) ----- */
+.lt{position:absolute;left:56px;bottom:100px;display:flex;align-items:stretch;z-index:3;pointer-events:none;
+  opacity:0;transition:opacity .25s ease .3s}
+.lt.papar{opacity:1;transition:opacity .2s ease}
+.lt-bar{width:6px;background:var(--emas);transform:scaleY(0);transform-origin:bottom;transition:transform .3s ease .15s}
+.lt.papar .lt-bar{transform:scaleY(1);transition:transform .3s ease}
+.lt-isi{clip-path:inset(0 100% 0 0);transition:clip-path .35s cubic-bezier(.6,0,.4,1)}
+.lt.papar .lt-isi{clip-path:inset(0 0 0 0);transition:clip-path .5s cubic-bezier(.2,.7,.2,1) .2s}
+.lt-isi{background:var(--plat-92);padding:16px 30px 17px 24px;display:flex;flex-direction:column;justify-content:center;gap:6px;max-width:1100px}
+.lt-atas{font-family:var(--sans);font-weight:700;font-size:40px;line-height:1.1;color:var(--krim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lt-bawah{font-family:var(--sans);font-weight:600;font-size:40px;line-height:1.1;color:var(--emas);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lt-bawah:empty{display:none}
+
+/* ----- gaya khutbah (?gaya=khutbah): LAPISAN LATAR — letak DI BAWAH slaid + kamera dalam OBS -----
+   Slaid sebesar mungkin di kiri (kotak 1260×875 @ 56,40, ikut nisbah); lajur kanan 516px @ x 1348 */
+.gaya-khutbah .identiti{left:1348px;top:38px;z-index:2}
+.gaya-khutbah .lencana{width:112px;height:112px}
+.gaya-khutbah .lencana img{width:92px;height:92px}
+.gaya-khutbah .plat-nama{min-height:0;height:112px;width:448px;margin-left:-44px;padding:0 18px 0 56px;gap:6px}
+.gaya-khutbah .identiti.tanpa-logo .plat-nama{width:516px;margin-left:0;padding-left:22px}
+.gaya-khutbah .langsung{font-size:33px;white-space:nowrap}
+.gaya-khutbah .nama-masjid{font-size:18px;letter-spacing:.04em;white-space:normal;line-height:1.2;max-width:none}
+.kh-latar{position:absolute;inset:0;background:radial-gradient(ellipse at 35% 45%,var(--hijau-2) 0%,var(--hijau) 70%)}
+.kh-tarikh{position:absolute;left:1348px;top:168px;width:516px;height:118px;display:flex;align-items:center;gap:22px;
+  background:var(--plat);border:1px solid var(--emas-60);border-top:4px solid var(--emas);padding:0 22px}
+.kh-jam{display:flex;flex-direction:column;align-items:flex-start;white-space:nowrap}
+.kh-masa{font-family:var(--serif);font-weight:700;font-size:66px;line-height:.9;color:var(--krim)}
+.kh-tempoh{font-size:19px;font-weight:700;letter-spacing:.1em;color:var(--emas);margin-top:4px}
+.kh-garis{width:1px;align-self:stretch;margin:20px 0;background:var(--emas-50)}
+.kh-hari{font-size:23px;font-weight:600;color:var(--krim);line-height:1.35;white-space:nowrap}
+.kh-hijri{font-size:23px;font-weight:600;color:var(--emas);line-height:1.35;white-space:nowrap}
+.kh-bingkai{position:absolute;border:2px solid var(--emas);box-shadow:0 0 0 6px var(--hijau),0 0 0 7px var(--emas-35)}
+.kh-lubang{position:absolute;inset:0;background:#000;display:flex;align-items:center;justify-content:center;text-align:center;
+  font-size:22px;letter-spacing:.08em;color:rgba(243,236,220,.4)}
+.kh-slaid{left:54px;top:38px;width:1264px;height:879px}            /* kedudukan sebenar dikira JS ikut nisbah */
+.kh-kamera{left:1346px;top:300px;width:520px;height:564px}           /* kamera 516×560 @ 1348,302 */
+.kh-khatib{position:absolute;left:1348px;top:878px;width:516px;height:109px;background:var(--plat);
+  border:1px solid var(--emas-60);border-left:5px solid var(--emas);padding:0 20px;
+  display:flex;flex-direction:column;justify-content:center;gap:6px}
+.kh-label{font-size:19px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--emas)}
+.kh-nama{font-family:var(--serif);font-weight:700;font-size:40px;line-height:1.05;color:var(--krim);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kh-tajuk{position:absolute;left:54px;top:931px;width:1264px;height:56px;background:var(--plat);
+  border:1px solid var(--emas-60);border-left:5px solid var(--emas);padding:0 22px;
+  display:flex;align-items:center;gap:20px}
+.kh-tajuk .kh-label{flex:none}
+.kh-tajuk-teks{font-family:var(--serif);font-weight:700;font-size:32px;line-height:1;color:var(--krim);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kh-kosong{visibility:hidden}
+/* dock: kawalan khutbah */
+.op-kh{border:1px solid var(--emas-35);padding:0 10px}
+.op-kh summary{cursor:pointer;list-style:none;padding:9px 0;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--emas)}
+.op-kh summary::-webkit-details-marker{display:none}
+.op-kh summary::before{content:'▸ '}
+.op-kh[open] summary::before{content:'▾ '}
+.op-kh .op-isi{display:grid;gap:6px;padding-bottom:10px}
+.op-kh label{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--emas)}
+.op-kh input{width:100%;background:var(--hijau-2);border:1px solid var(--emas-40);color:var(--krim);font:500 14px var(--grot);padding:7px 8px}
+.op-kh button{background:var(--emas);color:var(--hijau);border:0;font:700 13px var(--grot);padding:8px;cursor:pointer}
+.op-kh .op-baris-btn{display:grid;grid-template-columns:2fr 1fr;gap:6px}
+.op-kh button.kedua{background:transparent;color:var(--emas);border:1px solid var(--emas-50)}
+.op-kh .op-preset{grid-template-columns:1fr 1fr}
+.op-kh .op-preset button{background:var(--hijau-2);color:var(--krim);border:1px solid var(--emas-40);font-weight:600;text-align:center}
+.op-kh .op-preset button.aktif{background:var(--emas);color:var(--hijau)}
+.op-kh .op-sah{font-size:11px;color:rgba(243,236,220,.6);min-height:14px}
+
+.sembunyi{display:none!important}
+
+/* ============ MOD OPERATOR (dock) ============ */
+#operator{display:none}
+.mod-operator body,.mod-operator{background:var(--hijau)}
+html.mod-operator,.mod-operator body{overflow-y:auto;overflow-x:hidden}   /* dock boleh skrol bila ruang sempit */
+.mod-operator #operator{display:flex;flex-direction:column;min-height:100vh;padding:clamp(10px,4vw,22px);gap:clamp(8px,3vw,16px);font-family:var(--grot)}
+.op-kepala{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.op-label{font-size:clamp(10px,3vw,13px);font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--emas)}
+.op-jam{font-family:var(--mono);font-size:clamp(12px,3.4vw,15px);color:rgba(243,236,220,.8)}
+.op-utama{border:1px solid var(--emas-45);border-top:3px solid var(--emas);padding:clamp(10px,4vw,18px);text-align:center;transition:background .4s}
+.op-nama{font-size:clamp(18px,7vw,30px);font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.op-pada{font-size:clamp(12px,3.6vw,15px);color:rgba(243,236,220,.75);margin-top:2px}
+.op-kira{font-family:var(--mono);font-weight:700;font-size:clamp(30px,15vw,64px);line-height:1.05;margin-top:clamp(6px,2vw,10px);color:var(--krim)}
+.op-arahan{font-size:clamp(12px,3.6vw,15px);font-weight:700;padding:8px 10px;margin-top:10px;display:none}
+.op-utama.amaran .op-kira{color:var(--emas)}
+.op-utama.amaran .op-arahan{display:block;background:var(--emas);color:var(--hijau)}
+.op-utama.masuk{background:var(--masuk)}
+.op-utama.masuk .op-arahan{display:block;background:var(--krim);color:var(--masuk)}
+.op-senarai{display:grid;gap:2px}
+.op-baris{display:flex;justify-content:space-between;padding:7px 10px;font-size:clamp(13px,3.8vw,16px);background:var(--hijau-2)}
+.op-baris span:last-child{font-family:var(--mono)}
+.op-baris.lepas{opacity:.45}
+.op-baris.info{font-size:clamp(11px,3.2vw,13px);padding-top:4px;padding-bottom:4px;font-style:italic}
+.op-baris.berikut{outline:1px solid var(--emas);color:var(--emas);font-weight:700}
+/* dock: kawalan lower third */
+.op-lt{border:1px solid var(--emas-35);padding:0 10px}
+.op-lt summary{cursor:pointer;list-style:none;padding:9px 0;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--emas)}
+.op-lt summary::-webkit-details-marker{display:none}
+.op-lt summary::before{content:'▸ '}
+.op-lt[open] summary::before{content:'▾ '}
+.op-lt .op-isi{display:grid;gap:6px;padding-bottom:10px}
+.op-lt .op-slot{border-top:1px solid var(--emas-20);padding-top:8px;display:grid;gap:5px}
+.op-lt .op-slot.aktif{outline:1px solid var(--emas);outline-offset:3px}
+.op-lt label{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--emas)}
+.op-lt input{width:100%;background:var(--hijau-2);border:1px solid var(--emas-40);color:var(--krim);font:500 13px var(--grot);padding:6px 8px}
+.op-lt .op-dua{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.op-lt button{background:var(--hijau-2);color:var(--krim);border:1px solid var(--emas-40);font:600 12.5px var(--grot);padding:7px 4px;cursor:pointer}
+.op-lt button.utama,.op-lt button.aktif{background:var(--emas);color:var(--hijau);border-color:var(--emas)}
+.op-lt .op-nota{font-size:11px;color:rgba(243,236,220,.6);min-height:13px}
+.op-lt .op-cek{display:flex;gap:8px;align-items:center;font-size:12px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--krim);cursor:pointer}
+.op-lt .op-cek input{width:auto}
+.op-lt .op-sorok{width:100%}
+.op-preset{display:grid;grid-template-columns:1fr;gap:5px}
+.op-preset:empty{display:none}
+.op-preset button{text-align:left;padding:7px 8px;line-height:1.25}
+.op-preset button small{display:block;font-weight:500;opacity:.75}
+/* dock: kotak taip manual — krim, beza jelas dengan butang preset hijau */
+.op-lt input:not([type=checkbox]),.op-kh input{background:var(--krim);color:var(--hijau);border:1px solid var(--emas);font-weight:600}
+.op-lt input:not([type=checkbox])::placeholder,.op-kh input::placeholder{color:var(--hijau);opacity:.5;font-weight:500}
+.op-lt input:not([type=checkbox]):focus,.op-kh input:focus{outline:2px solid var(--emas);outline-offset:1px}
+.op-manual{display:none;font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:rgba(243,236,220,.6);margin-top:3px}
+.op-preset:not(:empty)+.op-manual{display:block}
+.op-kaki{margin-top:auto;font-size:11px;color:rgba(243,236,220,.55);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.op-kaki .ralat{color:#F09595}
+.op-amaran-config{display:none;background:var(--masuk);color:var(--krim);font-size:12px;padding:6px 10px}
+</style>
+</head>
+<body>
+
+<div id="kanvas" aria-hidden="true">
+  <div class="lt" id="el-lt"><div class="lt-bar"></div><div class="lt-isi"><div class="lt-atas" id="lt-atas"></div><div class="lt-bawah" id="lt-bawah"></div></div></div>
+  <div class="identiti" id="el-logo">
+    <div class="lencana"><img id="img-logo" alt=""></div>
+    <div class="plat-nama">
+      <div class="langsung"><span class="titik"></span>SIARAN LANGSUNG</div>
+      <div class="nama-masjid" id="nama-masjid"></div>
+    </div>
+  </div>
+</div>
+
+<template id="tpl-melebar">
+  <div class="jam" id="el-jam">
+    <div class="jam-atas">
+      <div class="jam-masa nombor" id="jam-masa">--.--</div>
+      <div class="jam-sisi">
+        <div class="jam-tempoh" id="jam-tempoh"></div>
+        <div class="jam-hijri" id="jam-hijri"></div>
+      </div>
+    </div>
+    <div class="seterusnya kosong" id="seterusnya">
+      <span class="st-label" id="st-label"></span>
+      <span class="st-nilai nombor" id="st-nilai"></span>
+    </div>
+  </div>
+  <div class="qr" id="el-qr">
+    <div class="qr-tajuk" id="qr-tajuk"></div>
+    <div class="qr-sub" id="qr-sub"></div>
+    <img id="img-qr" alt="">
+  </div>
+</template>
+<template id="tpl-menegak">
+  <div class="lajur" id="el-jam">
+    <div class="lj-jam"><span class="lj-masa nombor" id="jam-masa">--.--</span><span class="lj-tempoh" id="jam-tempoh"></span></div>
+    <div class="lj-masihi" id="lj-masihi"></div>
+    <div class="lj-hijri" id="jam-hijri"></div>
+    <div class="lj-tukar">
+      <div class="lj-waktu" id="seterusnya" style="visibility:hidden">
+        <div class="lj-label"><span id="st-label">Selepas ini</span><span class="lj-arab" id="st-arab"></span></div>
+        <div class="lj-nama"><span id="st-nama"></span></div>
+        <div class="lj-nilai nombor" id="st-nilai"></div>
+      </div>
+      <div class="lj-qr" id="el-qr">
+        <div class="lj-qr-tajuk" id="qr-tajuk"></div>
+        <img id="img-qr" alt="">
+      </div>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-khutbah">
+  <div class="kh-latar"></div>
+  <div class="kh-bingkai kh-slaid"><div class="kh-lubang" id="lubang-slaid"></div></div>
+  <div class="kh-tarikh" id="el-jam">
+    <div class="kh-jam"><span class="kh-masa nombor" id="jam-masa">--.--</span><span class="kh-tempoh" id="jam-tempoh"></span></div>
+    <div class="kh-garis"></div>
+    <div><div class="kh-hari" id="lj-masihi"></div><div class="kh-hijri" id="jam-hijri"></div></div>
+  </div>
+  <div class="kh-bingkai kh-kamera"><div class="kh-lubang" id="lubang-kamera"></div></div>
+  <div class="kh-khatib kh-kosong" id="kh-khatib"><div class="kh-label">Khatib / Imam</div><div class="kh-nama" id="kh-nama"></div></div>
+  <div class="kh-tajuk kh-kosong" id="kh-tajuk"><span class="kh-label">Tajuk khutbah</span><span class="kh-tajuk-teks" id="kh-tajuk-teks"></span></div>
+</template>
+
+<main id="operator">
+  <div class="op-amaran-config" id="op-amaran-config">CONFIG belum diisi (nama surau masih "GANTI").</div>
+  <div class="op-kepala">
+    <span class="op-label" id="op-label">Waktu seterusnya</span>
+    <span class="op-jam" id="op-jam">--:--:--</span>
+  </div>
+  <div class="op-utama" id="op-utama">
+    <div class="op-nama" id="op-nama">Memuat…</div>
+    <div class="op-pada" id="op-pada"></div>
+    <div class="op-kira" id="op-kira">--:--:--</div>
+    <div class="op-arahan" id="op-arahan"></div>
+  </div>
+  <div class="op-senarai" id="op-senarai"></div>
+  <details class="op-lt" id="op-lt" open>
+    <summary id="op-lt-ringkas">Lower third</summary>
+    <div class="op-isi">
+      <div class="op-slot" id="slot-penceramah">
+        <label>Penceramah</label>
+        <div class="op-preset" id="lt-preset"></div>
+        <div class="op-manual">Atau taip manual</div>
+        <input id="lt-p-nama" placeholder="Nama penceramah" autocomplete="off">
+        <input id="lt-p-tajuk" placeholder="Tajuk / pengajian" autocomplete="off">
+        <div class="op-nota" id="lt-p-sumber"></div>
+        <div class="op-dua"><button type="button" class="utama" id="lt-papar">Papar</button><button type="button" id="lt-simpan">Simpan (untuk auto)</button></div>
+        <label class="op-cek"><input type="checkbox" id="lt-auto"> <span id="lt-auto-teks"></span></label>
+      </div>
+      <button type="button" class="op-sorok" id="lt-sorok">Sorok lower third</button>
+      <div class="op-nota" id="lt-sah"></div>
+    </div>
+  </details>
+  <details class="op-kh" id="op-kh">
+    <summary id="op-kh-ringkas">Khutbah Jumaat</summary>
+    <div class="op-isi">
+      <label>Khatib / Imam</label>
+      <div class="op-preset" id="kh-preset"></div>
+      <div class="op-manual">Atau taip manual</div>
+      <input id="kh-i-khatib" placeholder="Nama khatib / imam" autocomplete="off">
+      <label>Tajuk khutbah (pilihan)</label>
+      <input id="kh-i-tajuk" placeholder="Kosongkan untuk sorok" autocomplete="off">
+      <div class="op-baris-btn"><button type="button" id="kh-papar">Papar di siaran</button><button type="button" class="kedua" id="kh-kosongkan">Kosongkan</button></div>
+      <div class="op-sah" id="kh-sah"></div>
+    </div>
+  </details>
+  <div class="op-kaki"><span id="op-sumber"></span><span id="op-status"></span></div>
+</main>
+
+<script>
+/* ============================ ENJIN (sama untuk semua surau) ============================ */
+(function(){
+  'use strict';
+  var C = window.CONFIG || {}, CQ = C.qr || {}, CL = C.lowerThird || {}, CLA = CL.auto || {};
+  var P = new URLSearchParams(location.search);
+  var MOD = P.get('mod') === 'operator' ? 'operator' : 'siaran';
+  var CK = C.khutbah || {};
+  var GAYA = ({ melebar:'melebar', menegak:'menegak', khutbah:'khutbah' })[P.get('gaya') || C.gaya] || 'menegak';
+  document.documentElement.className = 'mod-' + MOD + ' gaya-' + GAYA;
+
+  function num(v, d){ var n = parseFloat(v); return isFinite(n) && n >= 0 ? n : d; }
+  function $(id){ return document.getElementById(id); }
+
+  var kanvasEl = $('kanvas');
+  kanvasEl.insertBefore($('tpl-' + GAYA).content.cloneNode(true), kanvasEl.firstChild);
+
+  /* Tetapan: URL > CONFIG > lalai */
+  var AMARAN_MIN  = num(P.get('amaran'),   num(C.amaran, 10));
+  var MASUK_MIN   = num(P.get('masuk'),    num(C.masuk, 10));
+  var QR_MOD      = P.get('qr') || CQ.mod || 'jadual';
+  var QR_SELANG   = Math.max(1, num(P.get('qrselang'), num(CQ.selang, 10)));
+  var QR_TEMPOH   = num(P.get('qrtempoh'), num(CQ.tempoh, 30));
+  var QR_MULA     = num(P.get('qrmula'),   num(CQ.mula, 5));
+  var OP_BERSEDIA = num(C.opBersedia, 3);
+  var SCENE       = C.sceneAzan === undefined ? 'AZAN SOLAT' : C.sceneAzan;
+  var HELPER      = (C.sumber && C.sumber.helper) || '';
+  var LT_SELANG   = Math.max(1, num(CLA.selangMinit, 5));
+  var LT_TEMPOH   = num(CLA.tempohSaat, 15);
+  var LT_MULA     = num(CLA.mula, 0);
+  if (!CQ.fail || GAYA === 'khutbah') QR_MOD = '0';   /* tiada QR semasa khutbah */
+
+  /* Laluan aset relatif kepada folder halaman, sama ada URL berakhir '/' atau tidak */
+  function aset(p){
+    if (!p || /^([a-z]+:|\/)/i.test(p)) return p || '';
+    var path = location.pathname, i = path.lastIndexOf('/');
+    if (path.slice(-1) !== '/') path = path.slice(i + 1).indexOf('.') >= 0 ? path.slice(0, i + 1) : path + '/';
+    return path + p;
+  }
+
+  /* Isi identiti dari CONFIG */
+  if (C.tajukHalaman) document.title = C.tajukHalaman;
+  $('nama-masjid').textContent = C.nama || '';
+  /* Logo/QR tiada atau gagal dimuat: sorok kemas, jangan papar imej pecah */
+  function tanpaLogo(){ $('el-logo').querySelector('.lencana').classList.add('sembunyi'); $('el-logo').classList.add('tanpa-logo'); }
+  if (C.logo) { $('img-logo').onerror = tanpaLogo; $('img-logo').src = aset(C.logo); } else tanpaLogo();
+  if ($('qr-tajuk')) $('qr-tajuk').textContent = CQ.tajuk || '';
+  if ($('qr-sub')) $('qr-sub').textContent = CQ.sub || '';
+  if (CQ.fail && $('img-qr')) {
+    $('img-qr').onerror = function(){   /* QR gagal: sorok, dan pulihkan lajur jika sedang bertukar ke QR */
+      QR_MOD = '0'; $('el-qr').classList.add('sembunyi'); $('el-qr').classList.remove('papar'); $('el-jam').classList.remove('papar-qr');
+    };
+    $('img-qr').src = aset(CQ.fail);
+  }
+  if (!SCENE) $('op-arahan').classList.add('sembunyi');
+  if (/^GANTI/i.test(C.nama || '')) $('op-amaran-config').style.display = 'block';
+
+  /* Tema warna: tetapkan asas, kemudian terbitkan plat/garis supaya semua elemen ikut tema */
+  var W8 = C.warna || {}, rs = document.documentElement.style;
+  function rgb(hex){ var h = String(hex).replace('#',''); if (h.length === 3) h = h.replace(/./g,'$&$&');
+    var n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+  function rgba(hex, a){ return 'rgba(' + rgb(hex).join(',') + ',' + a + ')'; }
+  function campur(hex, ke, t){ var a = rgb(hex), b = rgb(ke); return '#' + a.map(function(v, i){
+    return ('0' + Math.round(v + (b[i] - v) * t).toString(16)).slice(-2); }).join(''); }
+  ['hijau','emas','krim','merah'].forEach(function(k){ if (W8[k]) rs.setProperty('--' + k, W8[k]); });
+  if (W8.hijau) {
+    rs.setProperty('--plat', rgba(W8.hijau, .9)); rs.setProperty('--plat-92', rgba(W8.hijau, .92));
+    rs.setProperty('--hijau-2', W8.hijau2 || campur(W8.hijau, '#ffffff', .07));
+  } else if (W8.hijau2) rs.setProperty('--hijau-2', W8.hijau2);
+  if (W8.emas) [20, 35, 40, 45, 50, 60].forEach(function(a){ rs.setProperty('--emas-' + a, rgba(W8.emas, a / 100)); });
+  if (W8.merah) rs.setProperty('--merah-halo', rgba(W8.merah, .28));
+  if (W8.masuk) rs.setProperty('--masuk', W8.masuk);
+
+  (P.get('sembunyi') || '').split(',').forEach(function(k){
+    var el = $('el-' + k.trim()); if (el) el.classList.add('sembunyi');
+  });
+  if ($('el-qr')) {
+    if (QR_MOD === '0') $('el-qr').classList.add('sembunyi');
+    if ($('el-qr').classList.contains('sembunyi')) QR_MOD = '0';
+  }
+
+  /* ---------- Gaya khutbah: label, kedudukan bingkai slaid ikut nisbah ---------- */
+  if (GAYA === 'khutbah') {
+    var LABEL = (P.get('label') || CK.label || 'KHUTBAH JUMAAT').trim().toUpperCase().slice(0, 30);
+    document.querySelector('.langsung').lastChild.textContent = LABEL;
+    var nb = String(P.get('nisbah') || CK.nisbah || '16:9').split(':');
+    var NISBAH = nb.length === 2 ? (+nb[0] / +nb[1]) : +nb[0];
+    if (!(NISBAH > 0.5 && NISBAH < 3)) NISBAH = 16 / 9;
+    var KW = 1260, KH = 875, sw = Math.min(KW, Math.round(KH * NISBAH)), sh = Math.min(KH, Math.round(KW / NISBAH));
+    var sx = 56 + Math.round((KW - sw) / 2), sy = 40 + Math.round((KH - sh) / 2);
+    var bk = document.querySelector('.kh-slaid');
+    bk.style.left = (sx - 2) + 'px'; bk.style.top = (sy - 2) + 'px'; bk.style.width = (sw + 4) + 'px'; bk.style.height = (sh + 4) + 'px';
+    $('lubang-slaid').textContent = 'SLAID ' + sw + '×' + sh + ' @ ' + sx + ',' + sy;
+    $('lubang-kamera').textContent = 'KAMERA 516×560 @ 1348,302';
+    /* ?lubang=1: papar kotak panduan hitam (untuk susun source dalam OBS) */
+    if (P.get('lubang') !== '1') ['lubang-slaid','lubang-kamera'].forEach(function(id){ $(id).style.visibility = 'hidden'; });
+  }
+
+  /* ---------- Masa (sentiasa waktu Malaysia) ---------- */
+  var fmt = new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Kuala_Lumpur', year:'numeric', month:'2-digit',
+    day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false, weekday:'short' });
+  function bahagian(d){
+    var o = {}; fmt.formatToParts(d).forEach(function(p){ o[p.type] = p.value; });
+    o.h = +o.hour % 24; o.m = +o.minute; o.s = +o.second;
+    o.kunci = o.year + '-' + o.month + '-' + o.day; return o;
+  }
+  var anjakan = 0;   /* ?uji=HH:MM atau ?uji=2026-11-27T12:50 untuk pratonton */
+  if (P.get('uji')) {
+    var u = P.get('uji'), sasar = u.indexOf('T') > 0 ? u : bahagian(new Date()).kunci + 'T' + u;
+    var t0 = new Date(sasar.length === 16 ? sasar + ':00+08:00' : sasar + '+08:00');
+    if (!isNaN(t0)) anjakan = t0 - Date.now();
+  }
+  function kini(){ return new Date(Date.now() + anjakan); }
+  function tempoh(h){ return h < 12 ? 'PAGI' : h < 19 ? 'PETANG' : 'MALAM'; }
+  function jam12(d){ var b = bahagian(d); return (b.h % 12 || 12) + '.' + String(b.m).padStart(2,'0'); }
+  function jamPenuh(d){ var b = bahagian(d); return jam12(d) + ' ' + tempoh(b.h).toLowerCase(); }
+  function hms(ms){
+    var s = Math.max(0, Math.ceil(ms/1000)), h = Math.floor(s/3600), m = Math.floor(s%3600/60);
+    return String(h).padStart(2,'0') + ':' + String(m).padStart(2,'0') + ':' + String(s%60).padStart(2,'0');
+  }
+
+  /* ---------- Data waktu solat (helper) ---------- */
+  var FARDU = ['subuh','syuruk','zohor','asar','maghrib','isyak'];   /* syuruk = info sahaja */
+  if (C.syuruk === false) FARDU = FARDU.filter(function(k){ return k !== 'syuruk'; });
+  var NAMA = { subuh:'Subuh', syuruk:'Syuruk', zohor:'Zohor', asar:'Asar', maghrib:'Maghrib', isyak:'Isyak' };
+  var data = null, kunciData = null, statusData = 'memuat', sedangMuat = false, akhirMuat = 0;
+
+  function muatSkrip(src){
+    return new Promise(function(ok, gagal){
+      var s = document.createElement('script'); s.src = src;
+      s.onload = ok;
+      s.onerror = function(){ s.remove(); gagal(new Error('helper tidak dapat dimuat')); };
+      document.head.appendChild(s);
+    });
+  }
+  function tungguHelper(){
+    if (window.WaktuSolat) return Promise.resolve(window.WaktuSolat);
+    if (!HELPER) return Promise.reject(new Error('CONFIG.sumber.helper kosong'));
+    /* cuba versi cache pelayar dulu (berguna bila OBS dibuka semasa luar talian), kemudian paksa baharu */
+    return muatSkrip(HELPER)
+      .catch(function(){ return muatSkrip(HELPER + (HELPER.indexOf('?') < 0 ? '?' : '&') + 'r=' + Date.now()); })
+      .then(function(){ if (!window.WaktuSolat) throw new Error('helper'); return window.WaktuSolat; });
+  }
+  function muat(){
+    if (sedangMuat) return; sedangMuat = true; akhirMuat = Date.now();
+    var W, k = bahagian(kini()).kunci;
+    tungguHelper().then(function(w){
+      W = w; return Promise.all([W.date(k), W.date(W.addDays(k, 1))]);
+    }).then(function(r){
+      var senarai = [];
+      [r[0], r[1]].forEach(function(resp, i){
+        var row = resp.times, d = W.toDates(row);
+        var jumaat = C.jumaat !== false && new Date(row.date + 'T12:00:00+08:00').getUTCDay() === 5;
+        FARDU.forEach(function(key){
+          if (!d[key]) return;
+          if (i === 1 && key !== 'subuh') return;
+          senarai.push({ key:key, nama:(key === 'zohor' && jumaat) ? 'Jumaat' : NAMA[key], masa:d[key], esok:i === 1, info:key === 'syuruk' });
+        });
+      });
+      data = { W:W, hari:r[0], senarai:senarai }; kunciData = k; statusData = 'ok';
+    }).catch(function(e){
+      statusData = 'ralat: ' + (e && e.message || e);
+    }).then(function(){ sedangMuat = false; });
+  }
+
+  /* denganInfo: siaran ikut Syuruk sebagai "seterusnya"; operator hanya waktu azan */
+  function keadaan(t, denganInfo){
+    if (!data) return null;
+    var prev = null, next = null;
+    for (var i = 0; i < data.senarai.length; i++) {
+      var w = data.senarai[i];
+      if (w.masa <= t) { if (!w.info) prev = w; }
+      else if (denganInfo || !w.info) { next = w; break; }
+    }
+    if (prev && t - prev.masa < MASUK_MIN * 60000) return { jenis:'masuk', w:prev, next:next };
+    if (next && next.masa - t <= AMARAN_MIN * 60000) return { jenis:'amaran', w:next, next:next };
+    return { jenis:'biasa', w:next, next:next };
+  }
+
+  /* ---------- Lukis: siaran ---------- */
+  function hijri(t){
+    if (!data) return;
+    try {
+      var hj = data.W.hijriNow(data.hari, t);   /* API: objek { formatted, ... } — bukan string */
+      $('jam-hijri').textContent = (hj && hj.formatted) || (typeof hj === 'string' && data.W.parseHijri ? data.W.parseHijri(hj).formatted : '');
+    } catch(e) {}
+  }
+  function lukisMelebar(t, b, k){
+    $('jam-masa').textContent = jam12(t);
+    $('jam-tempoh').textContent = tempoh(b.h);
+    hijri(t);
+    var st = $('seterusnya');
+    if (!k || !k.w) { st.classList.add('kosong'); return; }
+    st.classList.remove('kosong');
+    if (k.jenis === 'biasa') {
+      st.classList.remove('sorot');
+      $('st-label').textContent = k.w.nama;
+      $('st-nilai').textContent = jamPenuh(k.w.masa);
+    } else if (k.jenis === 'amaran') {
+      st.classList.add('sorot');
+      var minit = Math.ceil((k.w.masa - t) / 60000);
+      $('st-label').textContent = k.w.nama;
+      $('st-nilai').textContent = minit <= 1 ? 'kurang seminit' : minit + ' minit lagi';
+    } else {
+      st.classList.add('sorot');
+      $('st-label').textContent = 'Telah masuk';
+      $('st-nilai').textContent = 'waktu ' + k.w.nama;
+    }
+  }
+
+  var ARAB = { subuh:'الصبح', syuruk:'الشروق', zohor:'الظهر', jumaat:'الجمعة', asar:'العصر', maghrib:'المغرب', isyak:'العشاء' };
+  var HARI = ['Ahad','Isnin','Selasa','Rabu','Khamis','Jumaat','Sabtu'];
+  var BULAN = ['Jan','Feb','Mac','Apr','Mei','Jun','Jul','Ogo','Sep','Okt','Nov','Dis'];
+  function lukisMenegak(t, b, k){
+    $('jam-masa').textContent = jam12(t);
+    $('jam-tempoh').textContent = tempoh(b.h);
+    var hr = new Date(b.kunci + 'T12:00:00+08:00').getUTCDay();
+    $('lj-masihi').textContent = HARI[hr] + ', ' + (+b.day) + ' ' + BULAN[+b.month - 1] + ' ' + b.year;
+    hijri(t);
+    var st = $('seterusnya');
+    if (!k || !k.w) { st.style.visibility = 'hidden'; return; }
+    st.style.visibility = '';
+    var w = k.w;
+    $('st-nama').textContent = w.nama;
+    $('st-arab').textContent = ARAB[w.nama === 'Jumaat' ? 'jumaat' : w.key] || '';
+    st.classList.toggle('sorot', k.jenis !== 'biasa');
+    if (k.jenis === 'biasa') {
+      $('st-label').textContent = 'Selepas ini';
+      $('st-nilai').textContent = jamPenuh(w.masa);
+    } else if (k.jenis === 'amaran') {
+      var minit = Math.ceil((w.masa - t) / 60000);
+      $('st-label').textContent = 'Selepas ini';
+      $('st-nilai').textContent = minit <= 1 ? 'kurang seminit' : minit + ' minit lagi';
+    } else {
+      $('st-label').textContent = 'Telah masuk';
+      $('st-nilai').textContent = jamPenuh(w.masa);
+    }
+  }
+
+  function lukisQR(b, k){
+    if (QR_MOD === '0') return;
+    var papar = QR_MOD === 'sentiasa' ||
+      ((b.m % QR_SELANG) === (QR_MULA % QR_SELANG) && b.s < QR_TEMPOH);
+    if (GAYA === 'melebar') { $('el-qr').classList.toggle('papar', papar); return; }
+    if (k && k.jenis !== 'biasa') papar = false;   /* amaran/masuk waktu lebih penting daripada QR */
+    $('el-jam').classList.toggle('papar-qr', papar);
+  }
+
+  /* ---------- Lukis: operator ---------- */
+  var senaraiDilukis = null;
+  function lukisOperator(t, b, k){
+    $('op-jam').textContent = String(b.h).padStart(2,'0') + ':' + String(b.m).padStart(2,'0') + ':' + String(b.s).padStart(2,'0');
+    var u = $('op-utama');
+    u.classList.remove('amaran','masuk');
+    $('op-label').textContent = k && k.jenis === 'masuk' ? 'Telah masuk waktu' : 'Waktu seterusnya';
+    if (k && k.jenis === 'masuk') {
+      u.classList.add('masuk');
+      $('op-nama').textContent = k.w.nama;
+      $('op-pada').textContent = 'Masuk ' + jamPenuh(k.w.masa);
+      $('op-kira').textContent = '+' + hms(t - k.w.masa).slice(3);
+      $('op-arahan').textContent = 'Tukar ke scene ' + SCENE;
+    } else if (!k || !k.next) {
+      $('op-nama').textContent = data ? '—' : 'Memuat…';
+    } else {
+      var n = k.next, baki = n.masa - t;
+      $('op-nama').textContent = n.nama + (n.esok ? ' (esok)' : '');
+      $('op-pada').textContent = jamPenuh(n.masa);
+      $('op-kira').textContent = hms(baki);
+      if (baki <= OP_BERSEDIA * 60000) {
+        u.classList.add('amaran');
+        $('op-arahan').textContent = 'Bersedia: scene ' + SCENE;
+      }
+    }
+    if (data) {
+      var hari = data.senarai.filter(function(w){ return !w.esok; });
+      var aktif = k ? (k.jenis === 'masuk' ? k.w : k.next) : null;
+      var sig = hari.map(function(w){ return w.key + (w.masa <= t ? 1 : 0) + (aktif === w ? 'n' : ''); }).join();
+      if (sig !== senaraiDilukis) {
+        senaraiDilukis = sig;
+        $('op-senarai').innerHTML = hari.map(function(w){
+          var cls = (aktif === w ? 'berikut' : (w.masa <= t ? 'lepas' : '')) + (w.info ? ' info' : '');
+          return '<div class="op-baris ' + cls + '"><span>' + w.nama + '</span><span>' + jamPenuh(w.masa) + '</span></div>';
+        }).join('');
+      }
+      try { $('op-sumber').textContent = data.W.label(data.hari) + ' · ' + data.W.source(data.hari, { short:true }); } catch(e) {}
+    }
+    var s = $('op-status');
+    s.textContent = statusData === 'ok' ? 'Data OK' : statusData;
+    s.className = statusData.indexOf('ralat') === 0 ? 'ralat' : '';
+  }
+
+  /* ---------- Khutbah: khatib/tajuk dari dock (localStorage + BroadcastChannel) ----------
+     Data hanya sah pada tarikh ia dipapar, supaya tajuk minggu lepas tak tersangkut. */
+  var KUNCI_KH = 'overlay-kh', kanalKh = null;
+  try { kanalKh = new BroadcastChannel('overlay-kh'); } catch(e) {}
+  function bacaKh(){ try { return JSON.parse(localStorage.getItem(KUNCI_KH)) || {}; } catch(e) { return {}; } }
+  var khState = bacaKh(), khUrl = P.get('khatib') !== null || P.get('tajuk') !== null;
+  if (khUrl) khState = { khatib:P.get('khatib') || '', tajuk:P.get('tajuk') || '', tarikh:'*' };
+  function lukisKhutbah(t, b){
+    $('jam-masa').textContent = jam12(t);
+    $('jam-tempoh').textContent = tempoh(b.h);
+    var hr = new Date(b.kunci + 'T12:00:00+08:00').getUTCDay();
+    $('lj-masihi').textContent = HARI[hr] + ', ' + (+b.day) + ' ' + BULAN[+b.month - 1] + ' ' + b.year;
+    hijri(t);
+    var sah = khState.tarikh === '*' || khState.tarikh === b.kunci;
+    var kh = sah ? (khState.khatib || '') : '', tj = sah ? (khState.tajuk || '') : '';
+    if ($('kh-nama').textContent !== kh) $('kh-nama').textContent = kh;
+    if ($('kh-tajuk-teks').textContent !== tj) $('kh-tajuk-teks').textContent = tj;
+    $('kh-khatib').classList.toggle('kh-kosong', !kh);
+    $('kh-tajuk').classList.toggle('kh-kosong', !tj);
+  }
+  if (GAYA === 'khutbah' && MOD === 'siaran' && !khUrl) {
+    if (kanalKh) kanalKh.addEventListener('message', function(e){ if (e.data && e.data.jenis === 'kh') khState = e.data.data || {}; });
+    addEventListener('storage', function(e){ if (e.key === KUNCI_KH) khState = bacaKh(); });
+  }
+
+  function sediaDockKh(){
+    var det = $('op-kh'), pilih = null, jumaat = new Date(bahagian(kini()).kunci + 'T12:00:00+08:00').getUTCDay() === 5;
+    try { pilih = localStorage.getItem('overlay-dock-kh'); } catch(e) {}
+    det.open = jumaat || pilih === 'buka';   /* terbuka sendiri hari Jumaat */
+    det.addEventListener('toggle', function(){ try { localStorage.setItem('overlay-dock-kh', det.open ? 'buka' : 'tutup'); } catch(e) {} });
+    var PRESET = (CK.khatib || []).filter(Boolean);
+    var esc = function(x){ return String(x).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); };
+    $('kh-preset').innerHTML = PRESET.map(function(n, i){ return '<button type="button" data-i="' + i + '">' + esc(n) + '</button>'; }).join('');
+    var d = bacaKh();
+    $('kh-i-khatib').value = d.khatib || ''; $('kh-i-tajuk').value = d.tarikh === bahagian(kini()).kunci ? (d.tajuk || '') : '';
+    function ringkas(x){
+      var hariIni = x.tarikh === bahagian(kini()).kunci;
+      $('op-kh-ringkas').textContent = 'Khutbah Jumaat' + (hariIni && x.khatib ? ' · ' + x.khatib : '');
+      [].forEach.call($('kh-preset').children, function(bt){ bt.classList.toggle('aktif', hariIni && PRESET[+bt.getAttribute('data-i')] === x.khatib); });
+      $('kh-sah').textContent = hariIni ? '' : (d.khatib ? 'Belum dipapar hari ini — tekan Papar' : '');
+    }
+    function hantar(nilai, mesej){
+      nilai.tarikh = bahagian(kini()).kunci; d = nilai;
+      try { localStorage.setItem(KUNCI_KH, JSON.stringify(nilai)); } catch(e) {}
+      if (kanalKh) kanalKh.postMessage({ jenis:'kh', data:nilai });
+      ringkas(nilai);
+      $('kh-sah').textContent = mesej + ' · ' + new Date().toLocaleTimeString('ms-MY', { hour:'2-digit', minute:'2-digit' });
+    }
+    [].forEach.call($('kh-preset').children, function(bt){
+      bt.onclick = function(){ $('kh-i-khatib').value = PRESET[+bt.getAttribute('data-i')]; hantar({ khatib:$('kh-i-khatib').value, tajuk:$('kh-i-tajuk').value.trim() }, 'Dipapar'); };
+    });
+    $('kh-papar').onclick = function(){ hantar({ khatib:$('kh-i-khatib').value.trim(), tajuk:$('kh-i-tajuk').value.trim() }, 'Dipapar'); };
+    $('kh-kosongkan').onclick = function(){ $('kh-i-khatib').value = ''; $('kh-i-tajuk').value = ''; hantar({ khatib:'', tajuk:'' }, 'Dikosongkan'); };
+    ringkas(d);
+  }
+
+  /* ---------- Lower third (overlay ↔ dock melalui localStorage + BroadcastChannel) ----------
+     Keadaan: { slot:{ penceramah:{nama,tajuk,sesi} }, papar:'penceramah'|null, paparSesi, auto:bool }
+     Isian dan Papar hanya sah untuk sesi yang sama: pagi (<12), petang (12–17), malam (≥17). */
+  var LT_AKTIF = MOD === 'siaran' && GAYA !== 'khutbah' && (P.get('lt') === '1' || (CL.aktif === true && P.get('lt') !== '0'));
+  var KUNCI_LT = 'overlay-lt', kanal = null;
+  try { kanal = new BroadcastChannel('overlay-lt'); } catch(e) {}
+  function bacaLT(){ try { return JSON.parse(localStorage.getItem(KUNCI_LT)) || {}; } catch(e) { return {}; } }
+  function simpanLT(d){ try { localStorage.setItem(KUNCI_LT, JSON.stringify(d)); } catch(e) {} if (kanal) kanal.postMessage({ jenis:'lt', data:d }); }
+  var ltState = bacaLT();
+  function sesiKini(t){ var b = bahagian(t); return b.kunci + (b.h < 12 ? 'P' : b.h < 17 ? 'T' : 'M'); }
+  function penceramahSah(s, t){ return !!(s && s.nama && s.sesi === sesiKini(t)); }
+
+  var ltTerakhir = '', ltTukarSehingga = 0;
+  function lukisLT(t, b){
+    var s = (ltState.slot || {}).penceramah, ada = penceramahSah(s, t);
+    var papar = ada && ltState.papar === 'penceramah' && ltState.paparSesi === sesiKini(t);   /* Papar luput bila sesi bertukar */
+    if (!papar && ada && ltState.auto && (b.m % LT_SELANG) === (LT_MULA % LT_SELANG) && b.s < LT_TEMPOH) papar = true;
+    var el = $('el-lt'), skrg = Date.now();
+    if (skrg < ltTukarSehingga) return;                       /* sedang animasi keluar */
+    if (!papar) { el.classList.remove('papar'); return; }
+    var sig = s.nama + '|' + (s.tajuk || '');
+    if (sig !== ltTerakhir) {
+      if (el.classList.contains('papar')) {                   /* tukar orang: keluar dulu, kemudian masuk dengan teks baharu */
+        el.classList.remove('papar'); ltTukarSehingga = skrg + 650; ltTerakhir = '';
+        return;
+      }
+      $('lt-atas').textContent = s.nama; $('lt-bawah').textContent = s.tajuk || ''; ltTerakhir = sig;
+      void el.offsetWidth;
+    }
+    el.classList.add('papar');
+  }
+  if (LT_AKTIF) {
+    if (kanal) kanal.addEventListener('message', function(e){ if (e.data && e.data.jenis === 'lt') ltState = e.data.data || {}; });
+    addEventListener('storage', function(e){ if (e.key === KUNCI_LT) ltState = bacaLT(); });
+  } else $('el-lt').remove();
+
+  /* ---------- Dock operator: kawalan lower third ---------- */
+  function sediaDockLT(){
+    var det = $('op-lt'), pilih = null;
+    try { pilih = localStorage.getItem('overlay-dock-lt'); } catch(e) {}
+    det.open = pilih ? pilih === 'buka' : true;   /* terbuka secara lalai */
+    det.addEventListener('toggle', function(){ try { localStorage.setItem('overlay-dock-lt', det.open ? 'buka' : 'tutup'); } catch(e) {} });
+    $('lt-auto-teks').textContent = 'Papar sendiri setiap ' + LT_SELANG + ' minit (' + LT_TEMPOH + ' saat)';
+    var st = bacaLT(); st.slot = st.slot || {};
+    var PRESET = (CL.penceramah || []).filter(function(p){ return p && p.nama; });
+    var esc = function(x){ return String(x).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); };
+    $('lt-preset').innerHTML = PRESET.map(function(p, i){
+      return '<button type="button" data-i="' + i + '">' + esc(p.nama) + (p.tajuk ? '<small>' + esc(p.tajuk) + '</small>' : '') + '</button>';
+    }).join('');
+    var sesiDock = sesiKini(kini());
+    function segar(){
+      var s = st.slot.penceramah, sah = penceramahSah(s, kini());
+      if (sesiKini(kini()) !== sesiDock) {                    /* sesi bertukar: kosongkan isian lama */
+        sesiDock = sesiKini(kini()); $('lt-p-nama').value = ''; $('lt-p-tajuk').value = '';
+      }
+      if (sah) { $('lt-p-nama').value = s.nama; $('lt-p-tajuk').value = s.tajuk || ''; }
+      $('lt-p-sumber').textContent = sah ? 'Disimpan untuk sesi ini' : 'Isi nama, kemudian Papar atau Simpan';
+      if (st.papar && st.paparSesi !== sesiKini(kini())) st.papar = null;
+      var dipapar = st.papar === 'penceramah' && sah;
+      $('slot-penceramah').classList.toggle('aktif', dipapar);
+      $('lt-auto').checked = !!st.auto;
+      [].forEach.call($('lt-preset').children, function(bt){ var p = PRESET[+bt.getAttribute('data-i')]; bt.classList.toggle('aktif', !!(sah && p.nama === s.nama)); });
+      $('op-lt-ringkas').textContent = 'Lower third' + (dipapar ? ' · dipapar' : (st.auto ? ' · auto ' + LT_SELANG + ' minit' : ''));
+    }
+    function hantar(mesej){ simpanLT(st); segar(); $('lt-sah').textContent = mesej + ' · ' + new Date().toLocaleTimeString('ms-MY', { hour:'2-digit', minute:'2-digit' }); }
+    function ambil(){
+      var n = $('lt-p-nama').value.trim(), tj = $('lt-p-tajuk').value.trim();
+      st.slot.penceramah = n ? { nama:n, tajuk:tj, sesi:sesiKini(kini()) } : {};
+      return !!n;
+    }
+    $('lt-papar').onclick = function(){
+      if (!ambil()) { $('lt-sah').textContent = 'Isi nama penceramah dulu'; return; }
+      st.papar = 'penceramah'; st.paparSesi = sesiKini(kini()); hantar('Dipapar (kekal sampai Sorok)');
+    };
+    $('lt-simpan').onclick = function(){
+      if (!ambil()) { $('lt-sah').textContent = 'Isi nama penceramah dulu'; return; }
+      hantar('Disimpan' + (st.auto ? '' : ' · tanda auto untuk papar sendiri'));
+    };
+    [].forEach.call($('lt-preset').children, function(bt){
+      bt.onclick = function(){
+        var p = PRESET[+bt.getAttribute('data-i')];
+        $('lt-p-nama').value = p.nama; $('lt-p-tajuk').value = p.tajuk || '';
+        ambil(); hantar('Preset dipilih · tekan Papar untuk tunjuk');
+      };
+    });
+    $('lt-sorok').onclick = function(){ st.papar = null; hantar('Disorok'); };
+    $('lt-auto').onchange = function(){ st.auto = $('lt-auto').checked; hantar(st.auto ? 'Auto ON' : 'Auto OFF'); };
+    if (kanal) kanal.addEventListener('message', function(e){ if (e.data && e.data.jenis === 'lt') { st = e.data.data || {}; st.slot = st.slot || {}; segar(); } });
+    segar();
+    setInterval(segar, 30000);   /* luputkan isian bila sesi bertukar walaupun dock tak disentuh */
+  }
+  if (MOD === 'operator') {
+    if (CL.dock === false) $('op-lt').remove(); else sediaDockLT();
+    if (CK.aktif === true) sediaDockKh(); else $('op-kh').remove();
+  }
+
+  /* ---------- Gelung ---------- */
+  function skala(){
+    var sk = Math.min(innerWidth / 1920, innerHeight / 1080);
+    $('kanvas').style.transform = 'scale(' + sk + ')';
+  }
+  function detik(){
+    var t = kini(), b = bahagian(t);
+    /* Muat semula: serta-merta bila tukar hari, setiap jam bila OK, setiap 30s selepas gagal */
+    var tunggu = statusData.indexOf('ralat') === 0 ? 30000 : kunciData !== b.kunci ? 0 : 3600000;
+    if (!sedangMuat && Date.now() - akhirMuat > tunggu) muat();
+    var k = keadaan(t, MOD === 'siaran');
+    if (MOD === 'operator') { lukisOperator(t, b, k); return; }
+    if (GAYA === 'khutbah') { lukisKhutbah(t, b); return; }
+    if (GAYA === 'melebar') lukisMelebar(t, b, k); else lukisMenegak(t, b, k);
+    lukisQR(b, k);
+    if (LT_AKTIF) lukisLT(t, b);
+  }
+  addEventListener('resize', skala); skala();
+  muat(); detik();
+  setInterval(detik, 250);
+})();
+</script>
+</body>
+</html>
