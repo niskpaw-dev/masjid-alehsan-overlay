@@ -133,6 +133,52 @@ with sync_playwright() as p:
         lapor(not lt(ov)['papar'], 'lt-luput-bila-sesi-bertukar', str(lt(ov))); ov.close()
         lapor(not dock._err, 'dock-tiada-ralat-js', str(dock._err)); dock.close(); c2.close()
 
+    # ---- ticker ----
+    # CONFIG.ticker disuntik supaya ujian sama untuk semua klien, termasuk CONFIG lama yang tiada blok ticker
+    def html_tk(js): return re.sub(r"(\n/\* =+ CONFIG TAMAT)", lambda m: '\nCONFIG.ticker = ' + js + ';' + m.group(1), HTML, count=1)
+    TK = html_tk("{ aktif:true, teks:['Mesej satu', 'Mesej <b>dua</b> & tiga'], laju:90 }")
+    U = 'uji=2026-11-25T21:30'
+    TK_INFO = """(()=>{const e=document.getElementById('el-ticker');if(!e)return null;const r=e.getBoundingClientRect(),l=document.getElementById('tk-landasan').getBoundingClientRect();
+      return {atas:Math.round(r.top),bawah:Math.round(r.bottom),kiri:l.left,kanan:l.right,sorok:e.classList.contains('sorok'),
+        set:document.querySelector('.tk-set')?document.querySelector('.tk-set').getBoundingClientRect().width:0,
+        teks:[...document.querySelectorAll('.tk-set:first-child .tk-mesej')].map(x=>x.textContent)}})()"""
+    def tk(pg): return pg.evaluate(TK_INFO)
+    # CONFIG lama (tiada blok ticker): tiada apa berubah, supaya tak keluar dua ticker dengan yang dalam OBS
+    pg = buka(f'{BASE}/?{U}', html=html_tk('undefined')); d = buka(f'{BASE}/?mod=operator&{U}', op=True, html=html_tk('undefined'))
+    lapor(tk(pg) is None and d.evaluate("!document.getElementById('op-tk')") and not pg._err + d._err, 'ticker-tiada-jika-config-lama'); pg.close(); d.close()
+    pg = buka(f'{BASE}/?ticker=0&{U}', html=TK); lapor(tk(pg) is None and not pg._err, 'ticker-0-mematikan'); pg.close()
+    # kedudukan, dan tidak bertindih dengan elemen lain dalam setiap gaya
+    for gaya in ['menegak', 'melebar', 'khutbah']:
+        c5 = b.new_context()
+        c5.add_init_script("localStorage.setItem('overlay-lt', JSON.stringify({slot:{penceramah:{nama:'Ustaz Ujian',tajuk:'Tajuk',sesi:'2026-11-25M'}},papar:'penceramah',paparSesi:'2026-11-25M'}))")
+        pg = buka(f'{BASE}/?gaya={gaya}&lt=1&qr=sentiasa&khatib=Imam&tajuk=Tajuk&{U}', html=TK, c=c5, tunggu=2500)
+        i = tk(pg)
+        bawah = pg.evaluate("Math.max(...[...document.querySelectorAll('#kanvas *')].filter(e=>!e.closest('.ticker')&&!e.matches('.kh-latar')&&e.getClientRects().length).map(e=>e.getBoundingClientRect().bottom))")
+        pg.screenshot(path=OUT / f'{NAMA}-ticker-{gaya}.png', omit_background=True)
+        lapor(i and i['atas'] == 1013 and i['bawah'] == 1080 and not i['sorok'] and bawah <= 1013 and not pg._err, f'ticker/{gaya}-tidak-bertindih', f'elemen lain tamat y={bawah:.0f} {pg._err or ""}')
+        c5.close()
+    pg = buka(f'{BASE}/?gaya=khutbah&{U}', html=html_tk("{ aktif:true, khutbah:false }")); lapor(tk(pg) is None, 'ticker-khutbah-false'); pg.close()
+    # gerakan: laju betul, jalur sentiasa penuh sepanjang gelung, teks pendek dan panjang
+    for nama, js in [('pendek', "['ABC']"), ('panjang', "['" + 'Makluman panjang ' * 30 + "']")]:
+        pg = buka(f'{BASE}/?{U}', html=html_tk('{ aktif:true, laju:90, teks:' + js + ' }'))
+        r = pg.evaluate("""(()=>{const l=document.getElementById('tk-landasan'),a=l.getAnimations().find(x=>x.effect.getTiming().iterations===Infinity),D=a.effect.getTiming().duration;a.pause();
+          const at=t=>{a.currentTime=t;return l.getBoundingClientRect()};const s=[0,.25,.5,.75,.9999].map(k=>at(D*k));
+          return {penuh:s.every(x=>x.left<=0.01&&x.right>=1920),laju:at(0).left-at(1000).left,lompat:at(D-1).left+document.querySelector('.tk-set').getBoundingClientRect().width}})()""")
+        lapor(r['penuh'] and abs(r['laju'] - 90) < 1 and abs(r['lompat']) < 1.5, f'ticker-gelung-{nama}', str(r)); pg.close()
+    # dock -> overlay, kekal selepas refresh, HTML tidak ditafsir
+    c5 = b.new_context()
+    ov = buka(f'{BASE}/?{U}', html=TK, c=c5); dock = buka(f'{BASE}/?mod=operator&{U}', op=True, html=TK, c=c5)
+    a = tk(ov)['teks']
+    dock.click('#op-tk summary'); dock.fill('#tk-teks', '  Gotong-royong Ahad  \n\n<img src=x onerror=alert(1)>'); dock.click('#tk-papar'); ov.wait_for_timeout(900)
+    t = tk(ov)['teks']; dock.locator('#op-tk').screenshot(path=OUT / f'{NAMA}-ticker-dock.png')
+    ov.close(); ov = buka(f'{BASE}/?{U}', html=TK, c=c5); t2 = tk(ov)['teks']
+    baru = ['Gotong-royong Ahad', '<img src=x onerror=alert(1)>']
+    lapor(a == ['Mesej satu', 'Mesej <b>dua</b> & tiga'] and t == baru and t2 == baru, 'ticker-dock-ke-overlay', f'{t} / refresh {t2}')
+    dock.click('#tk-sorok'); ov.wait_for_timeout(900); s1 = tk(ov); dock.click('#tk-papar'); ov.wait_for_timeout(900); s2 = tk(ov)
+    lapor(s1['sorok'] and s1['atas'] >= 1080 and not s2['sorok'] and s2['teks'] == baru, 'ticker-sorok-papar', f"{s1['atas']} -> {s2['atas']}")
+    dock.click('#tk-asal'); ov.wait_for_timeout(900); s3 = tk(ov)['teks']
+    lapor(s3 == a and not ov._err + dock._err, 'ticker-teks-asal', str(s3)); c5.close()
+
     # ---- gaya khutbah (lapisan latar) ----
     pg = buka(f'{BASE}/?gaya=khutbah&uji=2026-11-27T13:20')
     info = pg.evaluate("""(()=>{const g=i=>document.getElementById(i), r=document.querySelector('.kh-slaid').getBoundingClientRect();

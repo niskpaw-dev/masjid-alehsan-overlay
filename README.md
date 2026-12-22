@@ -19,7 +19,11 @@ Dalam dock, bahagian **Lower third → Penceramah**:
 - Butang preset: isi `lowerThird.penceramah` dalam CONFIG bila dapat senarai ustaz tetap.
 - Isian luput sendiri bila sesi bertukar (pagi < 12, petang 12–17, malam ≥ 17).
 
-**Tema:** ikut logo (palet A) — plat hijau gelap `#06301E`, aksen hijau logo `#04B46D`, teks krim `#F3ECDC`. Ticker OBS guna warna yang sama.
+## Ticker
+
+Ticker terbina dalam overlay (`CONFIG.ticker`), jadi tidak perlu source ticker berasingan dalam OBS. Dalam dock, buka bahagian **Ticker**: tulis satu baris satu mesej, kemudian **Papar**. **Sorok** untuk tutup, **Guna teks asal** untuk kembali ke teks CONFIG. Teks kekal selepas OBS ditutup.
+
+**Tema:** ikut logo (palet A) — plat hijau gelap `#06301E`, aksen hijau logo `#04B46D`, teks krim `#F3ECDC`. Ticker ikut warna yang sama.
 
 **CONFIG:** Syuruk ON, Jumaat ON (Zohor jadi "Jumaat" hari Jumaat), tiada scene azan. Set khutbah belum diaktifkan (`khutbah.aktif: false`). Sumber data: API sendiri, Daerah Kuala Langat.
 

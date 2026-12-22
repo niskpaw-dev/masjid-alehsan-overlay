@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
-<meta name="overlay-versi" content="20261221.1">
+<meta name="overlay-versi" content="20261222.1">
 <title>Overlay Siaran</title>
 <script>
 /* =====================================================================
@@ -36,6 +36,16 @@ var CONFIG = {
     penceramah: [                             /* butang preset dalam dock — isi bila dapat senarai ustaz tetap */
       // { nama: 'Ustaz …', tajuk: '…' }
     ]
+  },
+
+  ticker: {
+    aktif: true,                              /* jalur teks bergerak di bawah skrin (URL ?ticker=0 matikan) */
+    teks: [                                   /* satu baris satu mesej; operator boleh ubah dalam dock */
+      'Masjid Al-Ehsan, Kampung Sungai Lang Tengah'
+    ],
+    laju: 90,                                 /* piksel sesaat  (URL ?tickerlaju= mengatasi) */
+    warnaTeks: 'krim',                        /* krim | emas */
+    khutbah: true                             /* false = tiada ticker dalam ?gaya=khutbah */
   },
 
   khutbah: {
@@ -177,6 +187,19 @@ body{background:transparent;color:var(--krim);font-family:var(--sans);-webkit-fo
 .lt-bawah{font-family:var(--sans);font-weight:600;font-size:40px;line-height:1.1;color:var(--emas);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lt-bawah:empty{display:none}
 
+/* ----- ticker (CONFIG.ticker atau ?ticker=1): jalur 64px @ y 1016 + garis 3px @ y 1013 -----
+   Semua gaya sudah kosongkan ruang bawah y 987, jadi LT, QR dan plat khutbah tidak bertindih */
+.ticker{position:absolute;left:0;top:1013px;width:1920px;height:67px;overflow:hidden;z-index:2;
+  background:var(--hijau);border-top:3px solid var(--emas);transition:transform .5s cubic-bezier(.2,.7,.2,1)}
+.ticker.sorok{transform:translateY(100%)}
+.tk-landasan{display:flex;width:max-content;height:64px;will-change:transform;transition:opacity .3s ease}
+.tk-landasan.tukar{opacity:0}
+.tk-set{display:flex;flex:none;align-items:center}
+.tk-mesej{font-family:var(--sans),'Amiri';font-weight:600;font-size:30px;line-height:64px;letter-spacing:.01em;color:var(--krim);
+  white-space:pre;unicode-bidi:isolate}
+.ticker.teks-emas .tk-mesej{color:var(--emas)}
+.tk-pisah{flex:none;width:10px;height:10px;margin:0 44px;background:var(--emas);transform:rotate(45deg)}
+
 /* ----- gaya khutbah (?gaya=khutbah): LAPISAN LATAR — letak DI BAWAH slaid + kamera dalam OBS -----
    Slaid sebesar mungkin di kiri (kotak 1260×875 @ 56,40, ikut nisbah); lajur kanan 516px @ x 1348 */
 .gaya-khutbah .identiti{left:1348px;top:38px;z-index:2}
@@ -281,6 +304,8 @@ html.mod-operator,.mod-operator body{overflow-y:auto;overflow-x:hidden}   /* doc
 .op-lt input:not([type=checkbox]),.op-kh input{background:var(--krim);color:var(--hijau);border:1px solid var(--emas);font-weight:600}
 .op-lt input:not([type=checkbox])::placeholder,.op-kh input::placeholder{color:var(--hijau);opacity:.5;font-weight:500}
 .op-lt input:not([type=checkbox]):focus,.op-kh input:focus{outline:2px solid var(--emas);outline-offset:1px}
+.op-lt textarea{width:100%;min-height:84px;resize:vertical;background:var(--krim);color:var(--hijau);border:1px solid var(--emas);font:600 13px/1.4 var(--grot);padding:6px 8px}
+.op-lt textarea:focus{outline:2px solid var(--emas);outline-offset:1px}
 .op-manual{display:none;font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:rgba(243,236,220,.6);margin-top:3px}
 .op-preset:not(:empty)+.op-manual{display:block}
 .op-kaki{margin-top:auto;font-size:11px;color:rgba(243,236,220,.55);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
@@ -292,6 +317,7 @@ html.mod-operator,.mod-operator body{overflow-y:auto;overflow-x:hidden}   /* doc
 
 <div id="kanvas" aria-hidden="true">
   <div class="lt" id="el-lt"><div class="lt-bar"></div><div class="lt-isi"><div class="lt-atas" id="lt-atas"></div><div class="lt-bawah" id="lt-bawah"></div></div></div>
+  <div class="ticker sorok" id="el-ticker"><div class="tk-landasan" id="tk-landasan"></div></div>
   <div class="identiti" id="el-logo">
     <div class="lencana"><img id="img-logo" alt=""></div>
     <div class="plat-nama">
@@ -381,6 +407,16 @@ html.mod-operator,.mod-operator body{overflow-y:auto;overflow-x:hidden}   /* doc
       </div>
       <button type="button" class="op-sorok" id="lt-sorok">Sorok lower third</button>
       <div class="op-nota" id="lt-sah"></div>
+    </div>
+  </details>
+  <details class="op-lt" id="op-tk">
+    <summary id="op-tk-ringkas">Ticker</summary>
+    <div class="op-isi">
+      <label for="tk-teks">Satu baris satu mesej</label>
+      <textarea id="tk-teks" rows="4" autocomplete="off" spellcheck="false"></textarea>
+      <div class="op-dua"><button type="button" class="utama" id="tk-papar">Papar</button><button type="button" id="tk-sorok">Sorok</button></div>
+      <button type="button" id="tk-asal">Guna teks asal</button>
+      <div class="op-nota" id="tk-sah"></div>
     </div>
   </details>
   <details class="op-kh" id="op-kh">
@@ -837,7 +873,85 @@ html.mod-operator,.mod-operator body{overflow-y:auto;overflow-x:hidden}   /* doc
     segar();
     setInterval(segar, 30000);   /* luputkan isian bila sesi bertukar walaupun dock tak disentuh */
   }
+
+  /* ---------- Ticker (overlay ↔ dock melalui localStorage + BroadcastChannel) ----------
+     Keadaan: { teks:[…]|null, sorok:bool }. teks null = ikut CONFIG, jadi push teks baharu terus berkesan.
+     Tidak luput bila sesi bertukar (makluman biasanya kekal beberapa hari). */
+  var CT = C.ticker || {};
+  var TK_AKTIF = P.get('ticker') === '1' || (CT.aktif === true && P.get('ticker') !== '0');
+  if (GAYA === 'khutbah' && CT.khutbah === false) TK_AKTIF = false;
+  var TK_LAJU = Math.min(600, num(P.get('tickerlaju'), num(CT.laju, 90)) || 90);
+  var KUNCI_TK = 'overlay-tk', kanalTk = null;
+  try { kanalTk = new BroadcastChannel('overlay-tk'); } catch(e) {}
+  function bacaTk(){ try { return JSON.parse(localStorage.getItem(KUNCI_TK)) || {}; } catch(e) { return {}; } }
+  function kemasTk(a){ return [].concat(a || []).map(function(x){ return String(x).replace(/\s+/g, ' ').trim(); }).filter(Boolean); }
+  var TK_ASAL = kemasTk(CT.teks); if (!TK_ASAL.length) TK_ASAL = kemasTk(C.nama);
+  function teksTk(d){ var a = kemasTk(d.teks); return a.length ? a : TK_ASAL; }
+  var tkState = bacaTk(), tkAnim = null, tkTunggu = 0;
+  function binaTk(senarai){
+    var ls = $('tk-landasan');
+    if (tkAnim) { tkAnim.cancel(); tkAnim = null; }
+    ls.textContent = '';
+    var set = document.createElement('div'); set.className = 'tk-set';
+    senarai.forEach(function(m){
+      var s = document.createElement('span'); s.className = 'tk-mesej'; s.dir = 'auto'; s.textContent = m; set.appendChild(s);
+      var p = document.createElement('i'); p.className = 'tk-pisah'; set.appendChild(p);
+    });
+    ls.appendChild(set);
+    var w = set.offsetWidth; if (!w) return;
+    /* salinan secukupnya supaya jalur sentiasa penuh; gelung tepat satu set = tiada lompatan */
+    for (var i = Math.ceil(1920 / w); i > 0; i--) ls.appendChild(set.cloneNode(true));
+    tkAnim = ls.animate([{ transform:'translate3d(0,0,0)' }, { transform:'translate3d(' + -w + 'px,0,0)' }],
+      { duration: w / TK_LAJU * 1000, iterations: Infinity });
+  }
+  function lukisTk(segera){
+    var senarai = teksTk(tkState), sig = JSON.stringify(senarai), ls = $('tk-landasan');
+    $('el-ticker').classList.toggle('sorok', !!tkState.sorok || !senarai.length);
+    if (sig === ls.getAttribute('data-sig')) return;
+    ls.setAttribute('data-sig', sig); clearTimeout(tkTunggu);
+    if (segera) { binaTk(senarai); return; }
+    ls.classList.add('tukar');                                /* pudar keluar, tukar teks, pudar masuk */
+    tkTunggu = setTimeout(function(){ binaTk(senarai); ls.classList.remove('tukar'); }, 320);
+  }
+  if (TK_AKTIF && MOD === 'siaran') {
+    $('el-ticker').classList.toggle('teks-emas', CT.warnaTeks === 'emas');
+    var mulaTk = function(){
+      lukisTk(true);
+      if (kanalTk) kanalTk.addEventListener('message', function(e){ if (e.data && e.data.jenis === 'tk') { tkState = e.data.data || {}; lukisTk(); } });
+      addEventListener('storage', function(e){ if (e.key === KUNCI_TK) { tkState = bacaTk(); lukisTk(); } });
+    };
+    /* lebar teks hanya betul selepas fon dimuat */
+    Promise.all(['600 30px "Plus Jakarta Sans"', '700 30px "Amiri"'].map(function(f){ return document.fonts.load(f, 'Aا'); })).then(mulaTk, mulaTk);
+  } else $('el-ticker').remove();
+
+  function sediaDockTk(){
+    var det = $('op-tk'), st = bacaTk(), kotak = $('tk-teks'), pilih = null;
+    try { pilih = localStorage.getItem('overlay-dock-tk'); } catch(e) {}
+    det.open = pilih === 'buka';   /* tertutup secara lalai: teks jarang diubah semasa siaran */
+    det.addEventListener('toggle', function(){ try { localStorage.setItem('overlay-dock-tk', det.open ? 'buka' : 'tutup'); } catch(e) {} });
+    function segar(){
+      kotak.value = teksTk(st).join('\n');
+      $('op-tk-ringkas').textContent = 'Ticker · ' + (st.sorok ? 'disorok' : 'dipapar');
+      $('tk-sorok').classList.toggle('aktif', !!st.sorok);
+    }
+    function hantar(mesej){
+      try { localStorage.setItem(KUNCI_TK, JSON.stringify(st)); } catch(e) {}
+      if (kanalTk) kanalTk.postMessage({ jenis:'tk', data:st });
+      segar(); $('tk-sah').textContent = mesej + ' · ' + new Date().toLocaleTimeString('ms-MY', { hour:'2-digit', minute:'2-digit' });
+    }
+    $('tk-papar').onclick = function(){
+      var a = kemasTk(kotak.value.split('\n'));
+      st = { teks: a.length && a.join('\n') !== TK_ASAL.join('\n') ? a : null, sorok:false };
+      hantar(a.length ? 'Dipapar' : 'Kotak kosong, teks asal dipapar');
+    };
+    $('tk-sorok').onclick = function(){ st = { teks:st.teks || null, sorok:true }; hantar('Disorok. Tekan Papar untuk tunjuk semula'); };
+    $('tk-asal').onclick = function(){ st = { teks:null, sorok:!!st.sorok }; hantar('Kembali ke teks asal'); };
+    if (kanalTk) kanalTk.addEventListener('message', function(e){ if (e.data && e.data.jenis === 'tk') { st = e.data.data || {}; segar(); } });
+    segar();
+  }
+
   if (MOD === 'operator') {
+    if (TK_AKTIF) sediaDockTk(); else $('op-tk').remove();
     if (CL.dock === false) $('op-lt').remove(); else sediaDockLT();
     if (CK.aktif === true) sediaDockKh(); else $('op-kh').remove();
   }
